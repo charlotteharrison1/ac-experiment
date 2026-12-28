@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wild World character planner</title>
+<style>
+  :root { --ink:#4b3a26; --paper:#fdf6df; --line:#d9c79c; --leaf:#2f7d4f; }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:#a9d98c; font:600 16px/1.4 ui-rounded,"Hiragino Maru Gothic ProN",Nunito,system-ui,sans-serif;
+         display:grid; grid-template-columns:minmax(280px,1fr) minmax(320px,560px); min-height:100vh }
+  #stage { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px }
+  #view { width:100%; flex:1; min-height:0; cursor:grab; touch-action:none }
+  #view:active { cursor:grabbing }
+  #camera { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:center }
+  #camera label { display:flex; gap:8px; align-items:center; cursor:auto }
+  #camera input { position:static; opacity:1; width:130px; border:0; accent-color:var(--leaf) }
+  #camera button { margin:0; padding:7px 14px }
+  .scroll { max-height:252px; overflow-y:auto; padding:5px; margin:-5px }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px }
+  .head input { font:inherit; font-size:14px; color:inherit; width:150px; padding:5px 10px; border:2px solid var(--line); border-radius:10px; background:#fff }
+  .pixel { image-rendering:pixelated }
+  .none { aspect-ratio:1; display:grid !important; place-items:center }
+  #panel { background:var(--paper); padding:24px; }
+  h1 { font-size:22px; margin:0 0 16px }
+  fieldset { border:0; padding:0; margin:0 0 22px }
+  legend { padding:0; margin-bottom:8px }
+  .grid { display:grid; grid-template-columns:repeat(8,1fr); gap:6px }
+  label { position:relative; cursor:pointer; display:block }
+  label input { position:absolute; opacity:0; inset:0 }
+  #form label > :last-child { display:block; width:100%; border:3px solid var(--line); border-radius:12px; background:#fff }
+  #form label:hover > :last-child { border-color:#b59d63 }
+  :checked + * { border-color:var(--leaf) !important; box-shadow:0 0 0 2px var(--leaf) }
+  :focus-visible + *, button:focus-visible { outline:3px solid #1c5fb8; outline-offset:3px }
+  #form [hidden] { display:none }
+  .thumb { aspect-ratio:1 }
+  .swatch { height:36px }
+  .text { padding:6px 0; text-align:center }
+  #hat label:first-child { order:-2 } .mine { order:-1 }   /* your designs come first in the lists */
+  #design { margin-bottom:22px } #design .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px }
+  #design button { margin:0; padding:7px 14px } #design button[aria-pressed=true] { box-shadow:0 0 0 2px var(--paper),0 0 0 5px var(--ink) }
+  #slots button { padding:0; width:44px; height:44px; border:2px solid var(--line); background:#fff; overflow:hidden } #slots canvas { width:100%; height:100%; display:block }
+  #paint { width:min(100%,384px); aspect-ratio:1; display:block; margin-bottom:10px; border:3px solid var(--line); cursor:crosshair; touch-action:none; image-rendering:pixelated }
+  #inks button { width:36px; height:36px; padding:0; border:2px solid var(--line) }
+  #design select { font:inherit; color:inherit; padding:4px 8px; border:2px solid var(--line); border-radius:10px; background:#fff }
+  button { font:inherit; color:#fff; background:var(--leaf); border:0; border-radius:12px; padding:10px 18px; cursor:pointer; margin-right:8px }
+  @media (max-width:760px) {
+    body { grid-template-columns:1fr } #stage { height:46vh; padding:8px; background:#a9d98c; z-index:1 } #panel { padding:16px }
+    .grid { grid-template-columns:repeat(4,1fr) } #hairColour .grid, #tan .grid, #mood .grid { grid-template-columns:repeat(8,1fr) }
+  }
+</style>
+<div id="stage">
+  <canvas id="view" role="img" aria-label="Your character"></canvas>
+  <div id="camera">
+    <label>Turn <input id="turn" type="range" min="-180" max="180" value="-20"></label>
+    <label>Height <input id="tilt" type="range" min="-85" max="85" value="5"></label>
+    <button data-turn="0" data-tilt="0">Front</button>
+    <button data-turn="0" data-tilt="game-out">In game: outdoors</button>
+    <button data-turn="0" data-tilt="game-in">In game: indoors</button>
+  </div>
+</div>
+<main id="panel">
+  <h1>Wild World character planner</h1>
+  <form id="form">
+    <fieldset id="body"><legend>Body</legend><div class="grid" style="grid-template-columns:1fr 1fr"></div></fieldset>
+    <fieldset id="face"><legend>Face</legend><div class="grid"></div></fieldset>
+    <fieldset id="mood"><legend>Expression: <span class="now"></span></legend><div class="grid"></div></fieldset>
+    <fieldset id="sting"><legend>Bee stings</legend><div class="grid"></div></fieldset>
+    <fieldset id="hair"><legend>Hair</legend><div class="grid"></div></fieldset>
+    <fieldset id="hairColour"><legend>Hair colour</legend><div class="grid"></div></fieldset>
+    <fieldset id="tan"><legend>Tan</legend><div class="grid"></div></fieldset>
+    <fieldset id="hat" aria-label="Hat"><div class="head"><span>Hat: <span class="now"></span></span><input type="search" placeholder="Find a hat" aria-label="Find a hat"></div><div class="grid scroll"></div></fieldset>
+    <fieldset id="extra" aria-label="Glasses and more"><div class="head"><span>Glasses and more: <span class="now"></span></span><input type="search" placeholder="Find glasses" aria-label="Find glasses and more"></div><div class="grid scroll"></div></fieldset>
+    <fieldset id="shirt" aria-label="Shirt"><div class="head"><span>Shirt: <span class="now"></span></span><input type="search" placeholder="Find a shirt" aria-label="Find a shirt"></div><div class="grid scroll"></div></fieldset>
+  </form>
+  <section id="design" aria-label="My designs">
+    <div class="head"><span>My designs: <span id="slotName"></span></span></div>
+    <div class="row" id="slots"></div>
+    <canvas id="paint" width="384" height="384" role="img" aria-label="Design drawing area, 32 by 32 squares"></canvas>
+    <div class="row" id="inks"></div>
+    <div class="row">
+      <button id="pen" aria-pressed="true">Pen</button><button id="fill" aria-pressed="false">Fill</button><button id="undo">Undo</button><button id="clear">Clear</button>
+      <span>Colours <select id="inkSet" aria-label="Colour set"></select></span>
+    </div>
+    <div class="row"><button id="wearShirt">Wear as shirt</button><button id="wearHat">Wear as hat</button></div>
+  </section>
+  <button id="random">Surprise me</button><button id="save">Save picture</button>
+</main>
+<script src="assets.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// [name, eyes, mouth]: the pairings the game's own emotion animations end on
+const MOODS = [['Neutral',0,0],['Smiling',5,1],['Happy',5,2],['Mischievous',3,1],['Angry',3,3],['Furious',3,4],['Smitten',1,1],['Bashful',1,2],
+  ['Surprised',6,1],['Shocked',6,5],['Worried',4,3],['Sad',4,4],['Crying',7,5],['Weary',1,3],['Sleepy',1,4],['Asleep',2,0]];
+const COLOURS = ['Dark brown','Light brown','Red','Blue','Blonde','Green','Pink','White'];
+const HATS = A.hats.length, SHIRTS = A.shirts.length;   // the game's own; your 8 designs are added after them
+let designs = Array.from({ length:8 }, () => ({ pal:0, px:'f'.repeat(1024) }));   // one hex digit per square
+try {
+  JSON.parse(localStorage.designs).forEach((d, i) => { if (designs[i] && Number.isInteger(d.pal) && A.designPal[d.pal] && /^[1-9a-f]{1024}$/.test(d.px)) designs[i] = { pal:d.pal, px:d.px }; });
+} catch {}
+designs.forEach((_, design) => {
+  A.hats.push({ ...A.designHat, name:`My design ${design + 1}`, design });
+  A.shirts.push({ name:`My design ${design + 1}`, design });
+});
+const NAMES = { extra:['None', ...A.extras.map(x => x.name)], sting:['None','Stung'], body:['Boy','Girl'], mood:MOODS.map(m => m[0]), hairColour:COLOURS, hat:['None', ...A.hats.map(h => h.name)], shirt:A.shirts.map(s => s.name) };
+const COUNT = { body:2, face:16, mood:MOODS.length, hair:16, hairColour:8, tan:8, hat:NAMES.hat.length, shirt:NAMES.shirt.length, extra:NAMES.extra.length, sting:2 };
+let state = { body:0, face:0, mood:0, hair:0, hairColour:0, tan:0, hat:0, shirt:0, extra:0, sting:0 };
+try {
+  const s = JSON.parse(localStorage.character);
+  for (const k in COUNT) if (Number.isInteger(s[k]) && s[k] >= 0 && s[k] < COUNT[k]) state[k] = s[k];
+} catch {}
+
+// ---- renderer: one hidden WebGL canvas, copied into the main view and every thumbnail
+const glc = document.createElement('canvas'), gl = glc.getContext('webgl', { antialias:true });
+if (!gl) document.body.textContent = 'This page needs WebGL, which this browser has turned off.';
+const prog = gl.createProgram();
+for (const [type, src] of [[gl.VERTEX_SHADER, `
+  attribute vec3 p, n; attribute vec2 t; uniform mat4 view, obj; uniform vec4 lens; varying vec2 uv; varying float l;
+  void main(){ vec4 v = view*obj*vec4(p,1.); gl_Position = vec4(v.xy*lens.xy, v.z*lens.z+lens.w, -v.z); uv = t;
+    l = .86 + .14*dot(normalize(mat3(view)*mat3(obj)*n), normalize(vec3(-.3,.7,.6))); }`],
+  [gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 uv; varying float l; uniform sampler2D tex;
+  void main(){ vec4 c = texture2D(tex,uv); if (c.a < .1) discard; gl_FragColor = vec4(min(c.rgb*l*1.05,c.a),c.a); }`]]) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(prog, s);
+}
+gl.linkProgram(prog); gl.useProgram(prog); gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+const uni = n => gl.getUniformLocation(prog, n), U = { view:uni('view'), obj:uni('obj'), lens:uni('lens') };
+const attrs = [['p',3,0],['t',2,12],['n',3,20]].map(([n,size,off]) => [gl.getAttribLocation(prog,n),size,off]);
+
+function pixels(t, pal) {   // palette indices -> RGBA with alpha multiplied in
+  const px = Uint8Array.from(atob(t.px), c => c.charCodeAt()), out = new Uint8ClampedArray(px.length*4);
+  px.forEach((b, i) => {
+    const a = t.a === 2 ? (b >> 5)/7 : t.a && !b ? 0 : 1;
+    out.set([...(pal[t.a === 2 ? b & 31 : b] || [255,255,255]).map(c => c*a), a*255], i*4);
+  });
+  return out;
+}
+const designTex = i => ({ w:32, h:32, a:0, px:btoa([...designs[i].px].map(c => String.fromCharCode(parseInt(c, 16))).join('')) });
+const textures = {};
+function texture(key, t, pal, wrap) {
+  key += '/' + wrap;
+  if (textures[key]) return gl.bindTexture(gl.TEXTURE_2D, textures[key]);
+  gl.bindTexture(gl.TEXTURE_2D, textures[key] = gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, t.w, t.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels(t, pal).buffer));
+  const mode = (rep, mir) => wrap & rep ? (wrap & mir ? gl.MIRRORED_REPEAT : gl.REPEAT) : gl.CLAMP_TO_EDGE;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, mode(1,4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, mode(2,8));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+}
+function designTexture(i, wrap) { texture(`d${i}`, designTex(i), A.designPal[designs[i].pal], wrap); }
+function drawPart(part, obj) {
+  if (!part.buf) { part.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, part.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(part.v), gl.STATIC_DRAW); }
+  gl.bindBuffer(gl.ARRAY_BUFFER, part.buf);
+  for (const [a,size,off] of attrs) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, size, gl.FLOAT, false, 32, off); }
+  gl.uniformMatrix4fv(U.obj, false, obj);
+  part.two ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE);
+  gl.drawArrays(gl.TRIANGLES, 0, part.v.length/8);
+}
+const mat4 = m => m.flatMap((r, i) => [...r, i === 3 ? 1 : 0]);   // 4 rows of 3 -> column-major mat4
+const IDENT = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+
+// The game's own cameras, from its preset table: the lens sits `dist` from a point 1.88 up and 0.94
+// in front of the player's feet, tilted down by `pitch`. Work out where that is relative to the player's middle.
+function gameCamera(pitch, dist) {
+  const p = pitch*Math.PI/180, up = 1.88 + dist*Math.sin(p) - 1, out = .94 + dist*Math.cos(p);
+  return { tilt:Math.atan2(up, out)*180/Math.PI, dist:Math.hypot(up, out) };
+}
+const GAME = { 'game-out':gameCamera(56.2, 16.88), 'game-in':gameCamera(47.8, 16.88) };
+const DIST = GAME['game-out'].dist;
+
+// turn/tilt in degrees; the view is centred `cy` above the feet and `size` units tall
+function render(canvas, s, { turn, tilt = 0, cy, size }) {
+  const w = canvas.width, h = canvas.height;
+  if (!w || !h) return;
+  if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const rad = Math.PI/180, c = Math.cos(turn*rad), n = Math.sin(turn*rad), C = Math.cos(tilt*rad), S = Math.sin(tilt*rad);
+  gl.uniformMatrix4fv(U.view, false, [c, S*n, -C*n, 0,  0, C, S, 0,  n, -S*c, C*c, 0,  0, -C*cy, -S*cy - DIST, 1]);
+  const f = 2*DIST/size, near = DIST - 6, far = DIST + 6;
+  gl.uniform4f(U.lens, f*Math.min(1, h/w), f*Math.min(1, w/h), (near+far)/(near-far), 2*near*far/(near-far));
+
+  const skin = A.skin[s.face][s.tan], body = A.bodies[s.body], shirt = A.shirts[s.shirt], face = A.faces[s.face + 16*s.sting];
+  const hat = A.hats[s.hat - 1], [, eyes, mouth] = MOODS[s.mood], skinKey = s.face + '/' + s.tan, extra = A.extras[s.extra - 1];
+  for (const p of body.parts) {
+    if (p.tex === 'cloth' && 'design' in shirt) designTexture(shirt.design, p.wrap);
+    else if (p.tex === 'cloth') texture('s'+s.shirt, shirt.tex, shirt.pal, p.wrap);
+    else if (p.pal === 'skin_pl') texture(`b${s.body}${p.tex}/${skinKey}`, body.tex[p.tex], skin, p.wrap);
+    else texture(`b${s.body}${p.tex}`, body.tex[p.tex], body.pal[p.pal], p.wrap);
+    drawPart(p, IDENT);
+  }
+  const drawHead = (head, id) => {
+    for (const p of head.parts) {
+      const k = p.tex === 'e.0' ? eyes : p.tex === 'm.0' ? 8 + mouth : -1;
+      if (p.tex === 'myD') designTexture(head.design, p.wrap);
+      else if (k >= 0) texture(`f${s.sting}/${k}/${skinKey}`, face[k], skin, p.wrap);
+      else if (p.pal === 'skin_pl') texture(`${id}${p.tex}/${skinKey}`, head.tex[p.tex], skin, p.wrap);
+      else if (p.pal === 'hair_pl') texture(`${id}${p.tex}/h${s.hairColour}/${s.tan}`, head.tex[p.tex], A.hair[s.hairColour][s.tan], p.wrap);
+      else texture(id + p.tex, head.tex[p.tex], head.pal[p.pal], p.wrap);
+      drawPart(p, mat4(body.head));
+    }
+  };
+  if (!hat?.whole) { const i = s.hair + (hat?.flat ? 16 : 0); drawHead(A.heads[i], `h${i}`); }
+  if (hat) drawHead(hat, `c${s.hat}`);
+  if (extra) drawHead(extra, `x${s.extra}`);
+  const ctx = canvas.getContext('2d'); ctx.clearRect(0,0,w,h); ctx.drawImage(glc, 0, 0);
+}
+
+// ---- controls
+const view = $('view'), turn = $('turn'), tilt = $('tilt'), css = c => `rgb(${c})`;
+const SHOTS = { face:{ turn:0, cy:1.6, size:1.6 }, mood:{ turn:0, cy:1.5, size:1.3 }, hair:{ turn:-28, cy:1.65, size:2 }, hat:{ turn:-28, cy:1.75, size:2.4 }, extra:{ turn:-20, cy:1.5, size:1.8 }, sting:{ turn:0, cy:1.5, size:1.3 } };
+const drawThumb = el => render(el, { ...state, ...(el.group === 'face' ? { hat:0, mood:0, extra:0 } : el.group === 'hair' || el.group === 'extra' ? { hat:0 } : el.group === 'mood' || el.group === 'sting' ? { hat:0, extra:0 } : {}), [el.group]:el.index }, SHOTS[el.group]);
+const onScreen = new Set();   // only thumbnails you can see get redrawn
+const watcher = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { onScreen.add(e.target); drawThumb(e.target); } else onScreen.delete(e.target);
+}), { rootMargin:'60px' });
+const NONE = (k, i) => (k === 'hat' || k === 'extra') && !i;
+for (const k in COUNT) for (let i = 0; i < COUNT[k]; i++) {
+  const label = document.createElement('label'), input = document.createElement('input');
+  Object.assign(input, { type:'radio', name:k, value:i });
+  let el;
+  if (SHOTS[k] && !NONE(k, i)) {
+    el = Object.assign(document.createElement('canvas'), { width:128, height:128, className:'thumb', group:k, index:i });
+    watcher.observe(el);
+  } else if (k === 'shirt') {
+    const { design, tex = designTex(design), pal = A.designPal[designs[design].pal] } = A.shirts[i];
+    el = Object.assign(document.createElement('canvas'), { width:tex.w, height:tex.h, className:'thumb pixel' });
+    el.getContext('2d').putImageData(new ImageData(pixels(tex, pal), tex.w, tex.h), 0, 0);
+    if (design >= 0) el.dataset.design = design;
+  } else el = Object.assign(document.createElement('span'), { className: k === 'body' ? 'text' : NONE(k, i) ? 'none' : 'swatch' });
+  const name = NAMES[k]?.[i] ?? `${k} ${i+1}`;
+  if (k === 'body' || NONE(k, i)) el.textContent = name; else input.ariaLabel = label.title = name;
+  if (k === 'hairColour') el.style.background = css(A.hair[i][0][2]);
+  if (k === 'tan') el.style.background = css(A.skin[0][i][11]);
+  if (k === 'hat' && i > HATS || k === 'shirt' && i >= SHIRTS) label.className = 'mine';
+  label.append(input, el); $(k).querySelector('.grid').append(label);
+}
+function drawView() {
+  const r = devicePixelRatio || 1; view.width = view.clientWidth*r; view.height = view.clientHeight*r;
+  render(view, state, { turn:+turn.value, tilt:+tilt.value, cy:1.3, size:3.2 });
+}
+function update() {
+  for (const k in state) {
+    $('form').elements[k].value = state[k];
+    const now = $(k).querySelector('.now'); if (now) now.textContent = NAMES[k][state[k]];
+  }
+  localStorage.character = JSON.stringify(state);
+  onScreen.forEach(drawThumb); drawView();
+}
+$('form').oninput = e => {
+  if (e.target.type === 'search') {
+    const q = e.target.value.trim().toLowerCase(), group = e.target.closest('fieldset');
+    group.querySelectorAll('.grid label').forEach((l, i) => l.hidden = !NAMES[group.id][i].toLowerCase().includes(q));
+  } else { state[e.target.name] = +e.target.value; update(); }
+};
+$('form').onsubmit = e => e.preventDefault();
+$('random').onclick = () => { 
+  const any = n => Math.floor(Math.random()*n);
+  for (const k of ['face','hair','hairColour']) state[k] = any(COUNT[k]);
+  Object.assign(state, { hat:any(HATS + 1), shirt:any(SHIRTS), extra:any(2)*any(COUNT.extra) }); update();
+ };
+$('save').onclick = () => { drawView(); Object.assign(document.createElement('a'), { download:'my-character.png', href:view.toDataURL() }).click(); };
+$('camera').oninput = drawView;
+$('camera').onclick = e => {
+  const d = e.target.dataset; if (!d.tilt) return;
+  turn.value = d.turn; tilt.value = GAME[d.tilt]?.tilt ?? d.tilt; drawView();
+};
+view.onpointerdown = e => view.setPointerCapture(e.pointerId);
+view.onpointermove = e => {
+  if (!e.buttons) return;
+  turn.value = ((+turn.value + e.movementX*.7 + 540) % 360) - 180; tilt.value = +tilt.value + e.movementY*.5; drawView();
+};
+addEventListener('resize', drawView);
+
+// ---- design editor: 32x32 squares, 15 colours from one of the game's 16 colour sets
+let slot = 0, ink = 1, filling = false, last = null, history = [];
+const paint = $('paint'), pctx = paint.getContext('2d');
+const button = (parent, name, onclick) => {
+  const b = Object.assign(document.createElement('button'), { onclick, title:name, ariaLabel:name });
+  $(parent).append(b); return b;
+};
+const slotButtons = designs.map((_, i) => {
+  const b = button('slots', `Design ${i + 1}`, () => { slot = i; history = []; showDesign(); });
+  b.append(Object.assign(document.createElement('canvas'), { width:32, height:32 })); b.firstChild.dataset.design = i; return b;
+});
+const inkButtons = Array.from({ length:15 }, (_, i) => button('inks', `Colour ${i + 1}`, () => { ink = i + 1; showDesign(); }));
+A.designPal.forEach((_, i) => $('inkSet').add(new Option(i + 1, i)));
+
+function showDesign() {   // redraw the editor, the design's little pictures and the character
+  const { pal, px } = designs[slot], img = new ImageData(pixels(designTex(slot), A.designPal[pal]), 32, 32);
+  for (const k in textures) if (k.startsWith(`d${slot}/`)) { gl.deleteTexture(textures[k]); delete textures[k]; }
+  document.querySelectorAll(`canvas[data-design="${slot}"]`).forEach(c => c.getContext('2d').putImageData(img, 0, 0));
+  pctx.imageSmoothingEnabled = false; pctx.drawImage(slotButtons[slot].firstChild, 0, 0, 384, 384);
+  pctx.fillStyle = '#8886';
+  for (let i = 1; i < 32; i++) { const w = i % 8 ? 1 : 2; pctx.fillRect(i*12, 0, w, 384); pctx.fillRect(0, i*12, 384, w); }
+  slotButtons.forEach((b, i) => b.ariaPressed = i === slot);
+  inkButtons.forEach((b, i) => { b.style.background = css(A.designPal[pal][i + 1]); b.ariaPressed = i + 1 === ink; });
+  $('pen').ariaPressed = !filling; $('fill').ariaPressed = filling;
+  $('slotName').textContent = slot + 1; $('inkSet').value = pal; $('undo').disabled = !history.length;
+  drawView();
+}
+function saveDesign() { localStorage.designs = JSON.stringify(designs); showDesign(); onScreen.forEach(drawThumb); }
+const remember = () => { history.push({ ...designs[slot] }); if (history.length > 50) history.shift(); };
+const square = e => { const r = paint.getBoundingClientRect(), b = paint.clientLeft, at = (v, o, n) => Math.max(0, Math.min(31, Math.floor((v - o - b)*32/n)));
+  return [at(e.clientX, r.left, paint.clientWidth), at(e.clientY, r.top, paint.clientHeight)]; };
+function stroke([x0, y0], [x1, y1]) {
+  const px = [...designs[slot].px], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let i = 0; i <= n; i++) px[Math.round(y0 + (y1 - y0)*i/n)*32 + Math.round(x0 + (x1 - x0)*i/n)] = ink.toString(16);
+  designs[slot].px = px.join('');
+}
+function flood([x, y]) {
+  const px = [...designs[slot].px], from = px[y*32 + x], to = ink.toString(16), todo = [[x, y]];
+  while (from !== to && todo.length) {
+    const [a, b] = todo.pop();
+    if (a < 0 || b < 0 || a > 31 || b > 31 || px[b*32 + a] !== from) continue;
+    px[b*32 + a] = to; todo.push([a+1,b], [a-1,b], [a,b+1], [a,b-1]);
+  }
+  designs[slot].px = px.join('');
+}
+paint.onpointerdown = e => {
+  paint.setPointerCapture(e.pointerId); remember();
+  if (filling) { flood(square(e)); saveDesign(); } else { stroke(last = square(e), last); showDesign(); }
+};
+paint.onpointermove = e => { if (last) { const to = square(e); stroke(last, to); last = to; showDesign(); } };
+paint.onpointerup = paint.onpointercancel = () => { if (last) { last = null; saveDesign(); } };
+$('pen').onclick = () => { filling = false; showDesign(); };
+$('fill').onclick = () => { filling = true; showDesign(); };
+$('undo').onclick = () => { designs[slot] = history.pop(); saveDesign(); };
+$('clear').onclick = () => { remember(); designs[slot].px = 'f'.repeat(1024); saveDesign(); };
+$('inkSet').onchange = e => { remember(); designs[slot].pal = +e.target.value; saveDesign(); };
+$('wearShirt').onclick = () => { state.shirt = SHIRTS + slot; update(); };
+$('wearHat').onclick = () => { state.hat = HATS + 1 + slot; update(); };
+designs.forEach((_, i) => { slot = i; showDesign(); }); slot = 0; showDesign();
+update();
+</script>
+</html>
